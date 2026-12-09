@@ -60,35 +60,98 @@ if (weights.error || weights.status !== 0) {
 await fs.copyFile(path.join(source, 'fonts/ofl.txt'), path.join(out, 'font-license.txt'));
 await fs.copyFile(path.join(source, 'fonts/noto-ofl.txt'), path.join(out, 'font-cjk-license.txt'));
 
+function ditherTpdf(x, y) {
+  const f = (v) => v - Math.floor(v);
+  const ign = f(52.9829189 * f(0.06711056 * x + 0.00583715 * y));
+  return ign < 0.5 ? Math.sqrt(2 * ign) - 1 : 1 - Math.sqrt(2 - 2 * ign);
+}
+
+function renderMidnight(width, height) {
+  const plain = Buffer.allocUnsafe(width * height * 3);
+  const shaded = Buffer.allocUnsafe(width * height * 3);
+  const vStops = [
+    [0, [13, 16, 19], 0.24],
+    [0.19, [14, 17, 21], 0.08],
+    [0.35, [15, 17, 20], 0.35],
+    [0.63, [17, 19, 23], 0.86],
+    [0.85, [23, 25, 29], 0.92157],
+    [1, [23, 25, 29], 0.96078],
+  ];
+  const bg = [23, 25, 28];
+  const hColor = [17, 20, 23];
+  const glowColor = [99, 129, 149];
+
+  for (let y = 0; y < height; y++) {
+    const v = (y + 0.5) / height;
+    let s0 = vStops[0];
+    let s1 = vStops[1];
+    for (let k = 0; k < vStops.length - 1; k++) {
+      if (v <= vStops[k + 1][0]) {
+        s0 = vStops[k];
+        s1 = vStops[k + 1];
+        break;
+      }
+    }
+    const vt = (v - s0[0]) / (s1[0] - s0[0]);
+    const va = s0[2] * (1 - vt) + s1[2] * vt;
+    const vg = [
+      s0[1][0] * s0[2] * (1 - vt) + s1[1][0] * s1[2] * vt,
+      s0[1][1] * s0[2] * (1 - vt) + s1[1][1] * s1[2] * vt,
+      s0[1][2] * s0[2] * (1 - vt) + s1[1][2] * s1[2] * vt,
+    ];
+    for (let x = 0; x < width; x++) {
+      const u = (x + 0.5) / width;
+      const bt = Math.min(1, Math.max(0, (u + v) * 0.5));
+      let br;
+      let bgc;
+      let bb;
+      if (bt <= 0.52) {
+        const t = bt / 0.52;
+        br = 23 + (41 - 23) * t;
+        bgc = 36 + (62 - 36) * t;
+        bb = 50 + (80 - 50) * t;
+      } else {
+        const t = (bt - 0.52) / 0.48;
+        br = 41 + (13 - 41) * t;
+        bgc = 62 + (21 - 62) * t;
+        bb = 80 + (33 - 80) * t;
+      }
+      const d = Math.min(1, Math.hypot((u - 0.72) / 0.85, (v - 0.08) / 0.85));
+      const ga = 0.36 * (1 - d);
+      const pr = br * (1 - ga) + glowColor[0] * ga;
+      const pg = bgc * (1 - ga) + glowColor[1] * ga;
+      const pb = bb * (1 - ga) + glowColor[2] * ga;
+
+      const noise = ditherTpdf(x, y);
+      const idx = (y * width + x) * 3;
+      plain[idx] = Math.min(255, Math.max(0, Math.round(pr + noise)));
+      plain[idx + 1] = Math.min(255, Math.max(0, Math.round(pg + noise)));
+      plain[idx + 2] = Math.min(255, Math.max(0, Math.round(pb + noise)));
+
+      const ha = 0.42 * Math.max(0, 1 - u / 0.75);
+      const p = [pr, pg, pb];
+      for (let c = 0; c < 3; c++) {
+        const b = p[c] * 0.92 + bg[c] * 0.08;
+        const h = b * (1 - ha) + hColor[c] * ha;
+        shaded[idx + c] = Math.min(255, Math.max(0, Math.round(h * (1 - va) + vg[c] + noise)));
+      }
+    }
+  }
+  return { plain, shaded };
+}
+
 for (const file of ['midnight.svg']) {
   const id = path.parse(file).name;
   const input = path.join(source, 'wallpapers', file);
   for (const scale of highResolution ? [1, 2] : [1]) {
     const width = 1920 * scale;
     const height = 1080 * scale;
-    // Match background-size:cover and each CSS background-position exactly.
-    const photo = await sharp(input, { density: 72 * scale })
-      .resize(width, height, { fit: 'outside' })
-      .png()
-      .toBuffer({ resolveWithObject: true });
-    const image = sharp(photo.data).extract({
-      left: Math.round((photo.info.width - width) / 2),
-      top: Math.round((photo.info.height - height) * 0.45),
-      width,
-      height,
-    });
-    const data = await image.png().toBuffer();
-    await sharp(data)
-      .jpeg({ quality: 96 })
+    const { plain, shaded } = renderMidnight(width, height);
+    await sharp(plain, { raw: { width, height, channels: 3 } })
+      .jpeg({ quality: 100, chromaSubsampling: '4:4:4' })
       .toFile(path.join(out, 'wallpapers', `${id}-plain${scale === 2 ? '@2x' : ''}.jpg`));
-    const shaded = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 1920 1080"><defs>
-    <linearGradient id="v" x2="0" y2="1"><stop stop-color="#0d1013" stop-opacity=".24"/><stop offset=".19" stop-color="#0e1115" stop-opacity=".08"/><stop offset=".35" stop-color="#0f1114" stop-opacity=".35"/><stop offset=".63" stop-color="#111317" stop-opacity=".86"/><stop offset=".85" stop-color="#17191d" stop-opacity=".92157"/><stop offset="1" stop-color="#17191d" stop-opacity=".96078"/></linearGradient>
-    <linearGradient id="h"><stop stop-color="#111417" stop-opacity=".42"/><stop offset=".75" stop-color="#111417" stop-opacity="0"/></linearGradient></defs>
-    <path fill="#17191c" d="M0 0h1920v1080H0z"/><image href="data:image/png;base64,${data.toString('base64')}" width="1920" height="1080" opacity=".92"/><path fill="url(#h)" d="M0 0h1920v1080H0z"/><path fill="url(#v)" d="M0 0h1920v1080H0z"/></svg>`;
-    // This generated SVG embeds a trusted bundled photograph; its data URL can
-    // exceed libxml's default 10 MiB attribute limit at 4K.
-    await sharp(Buffer.from(shaded), { unlimited: true })
-      .jpeg({ quality: 96 })
+    await sharp(shaded, { raw: { width, height, channels: 3 } })
+      .jpeg({ quality: 100, chromaSubsampling: '4:4:4' })
       .toFile(path.join(out, 'wallpapers', `${id}${scale === 2 ? '@2x' : ''}.jpg`));
   }
   await sharp(input)

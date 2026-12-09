@@ -357,6 +357,17 @@ fn decode(bytes: &[u8]) -> Result<image::RgbImage, String> {
     }))
 }
 
+/// Deterministic blue-noise-like Interleaved Gradient Noise mapped to a triangular PDF
+/// in `[-1, 1]` LSB to break up 8-bit gradient banding on OLED panels.
+fn dither_tpdf(x: u32, y: u32) -> f32 {
+    let ign = (52.982_918 * (0.067_110_56 * x as f32 + 0.005_837_15 * y as f32).fract()).fract();
+    if ign < 0.5 {
+        (2. * ign).sqrt() - 1.
+    } else {
+        1. - (2. - 2. * ign).sqrt()
+    }
+}
+
 fn shade(image: &mut image::RgbImage) {
     // Same base, image opacity and gradients as tools/assets.mjs. Only source-specific
     // saturation adjustments are omitted for owner-supplied photographs.
@@ -369,6 +380,7 @@ fn shade(image: &mut image::RgbImage) {
         (1., [23., 25., 29.], 0.96078),
     ];
     for (x, y, pixel) in image.enumerate_pixels_mut() {
+        let noise = dither_tpdf(x, y);
         let y = y as f32 / 1079.;
         let pair = stops.windows(2).find(|s| y <= s[1].0).unwrap();
         let t = (y - pair[0].0) / (pair[1].0 - pair[0].0);
@@ -379,7 +391,9 @@ fn shade(image: &mut image::RgbImage) {
             let base = base * (1. - horizontal) + [17., 20., 23.][i] * horizontal;
             // SVG gradients interpolate premultiplied colors.
             let gradient = pair[0].1[i] * pair[0].2 * (1. - t) + pair[1].1[i] * pair[1].2 * t;
-            pixel[i] = (base * (1. - alpha) + gradient).round() as u8;
+            pixel[i] = (base * (1. - alpha) + gradient + noise)
+                .clamp(0., 255.)
+                .round() as u8;
         }
     }
 }
@@ -417,15 +431,21 @@ fn shade_photo(image: &mut image::RgbImage) {
     let bottom = (1. - 0.5 / bright(height * 72 / 100..height)).clamp(0.12, 0.6);
     let (last_x, last_y) = ((width - 1).max(1) as f32, (height - 1).max(1) as f32);
     for (x, y, pixel) in image.enumerate_pixels_mut() {
-        let (x, y) = (x as f32 / last_x, y as f32 / last_y);
+        let (nx, ny) = (x as f32 / last_x, y as f32 / last_y);
         // Strongest at the top left, where the greeting sits.
         let upper =
-            top * (1. - y / 0.58).max(0.).powf(1.6) * (0.72 + 0.28 * (1. - x / 0.65).max(0.));
-        let t = ((y - 0.6) / 0.4).clamp(0., 1.);
+            top * (1. - ny / 0.58).max(0.).powf(1.6) * (0.72 + 0.28 * (1. - nx / 0.65).max(0.));
+        let t = ((ny - 0.6) / 0.4).clamp(0., 1.);
         let lower = bottom * t * t * (3. - 2. * t);
         let alpha = 1. - (1. - upper) * (1. - lower);
+        if alpha == 0. {
+            continue;
+        }
+        let noise = dither_tpdf(x, y);
         for (channel, base) in pixel.0.iter_mut().zip(BASE) {
-            *channel = (f32::from(*channel) * (1. - alpha) + base * alpha).round() as u8;
+            *channel = (f32::from(*channel) * (1. - alpha) + base * alpha + noise)
+                .clamp(0., 255.)
+                .round() as u8;
         }
     }
 }
@@ -436,7 +456,7 @@ fn prepare_subtle(directory: &Path) -> Result<(), String> {
     let bytes = fs::read(directory.join("original.jpg")).map_err(|e| e.to_string())?;
     let mut image = decode(&bytes)?;
     shade_photo(&mut image);
-    let jpeg = jpeg(&image, 94)?;
+    let jpeg = jpeg(&image, 100)?;
     let decoded = image::load_from_memory(&jpeg).map_err(|error| error.to_string())?;
     let mut png = std::io::Cursor::new(Vec::new());
     crate::glass_backdrop::prepare(decoded)
@@ -469,14 +489,14 @@ fn store(directory: &Path, bytes: &[u8], valid: impl Fn() -> bool) -> Result<Wal
         return Err("The wallpaper gallery is full (20 images)".into());
     }
     let mut image = decode(bytes)?;
-    let original = jpeg(&image, 94)?;
+    let original = jpeg(&image, 100)?;
     let mut photo = image.clone();
     shade_photo(&mut photo);
-    let subtle = jpeg(&photo, 94)?;
+    let subtle = jpeg(&photo, 100)?;
     let thumbnail =
         image::imageops::resize(&image, 480, 270, image::imageops::FilterType::Triangle);
     shade(&mut image);
-    let image = jpeg(&image, 94)?;
+    let image = jpeg(&image, 100)?;
     let thumbnail = jpeg(&thumbnail, 82)?;
     if !valid() {
         return Err("Upload session ended".into());

@@ -134,13 +134,16 @@ editor.addEventListener('submit', async (event) => {
     output.width = 1920;
     output.height = 1080;
     draw(output);
-    const blob = await new Promise((resolve) => output.toBlob(resolve, 'image/jpeg', 0.94));
+    let blob = await new Promise((resolve) => output.toBlob(resolve, 'image/png'));
+    if (blob && blob.size > 12 * 1024 * 1024) {
+      blob = await new Promise((resolve) => output.toBlob(resolve, 'image/jpeg', 1));
+    }
     if (!blob) throw new Error('The image could not be prepared. Try another photo.');
     message('Sending to your TV…');
     const token = location.pathname.split('/')[1];
     const response = await fetch('upload', {
       method: 'POST',
-      headers: { 'Content-Type': 'image/jpeg', 'X-Luma-Upload': token },
+      headers: { 'Content-Type': blob.type || 'image/png', 'X-Luma-Upload': token },
       body: blob,
       signal: controller.signal,
     });

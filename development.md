@@ -217,7 +217,11 @@ quick loading frame cannot conceal slow TV inventory responses.
 `LUMA_GLASS_PRECOMPUTED=0` forces the original filtering path for diagnostic comparison.
 
 `pnpm assets` prepares lossless `wallpapers/*.glass.png` atlases from the final 1080p JPEGs,
-including unshaded variants. The host and legacy renderer share the exact Rust resize/blur
+including unshaded variants. Bundled `midnight` gradients are evaluated in floating point with
+triangular-PDF Interleaved Gradient Noise dithering and encoded at JPEG quality 100 (4:4:4);
+uploaded backgrounds are exported as lossless PNG from the companion cropper (falling back to
+quality 100 JPEG if over 12 MiB), dithered during gradient shading, and stored at JPEG quality
+100 (4:4:4). The host and legacy renderer share the exact Rust resize/blur
 implementation. New uploads prepare both atlases on the wallpaper worker before publishing
 the immutable directory. Older uploads or missing/corrupt atlases fall back to the original
 renderer. Shader sampling, glass appearance, GPU cache budgets and lazy text are unchanged.

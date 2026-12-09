@@ -140,6 +140,36 @@ fn the_subtle_gradient_darkens_only_the_top_and_bottom_and_follows_the_photo() {
 }
 
 #[test]
+fn shading_applies_bounded_dithering_and_stores_maximum_quality_jpegs() {
+    let mut flat = image::RgbImage::from_pixel(1920, 1080, image::Rgb([30, 40, 50]));
+    shade(&mut flat);
+    // Across a flat horizontal row in the dark gradient zone, TPDF dithering produces
+    // sub-LSB variation rather than a uniform quantized band.
+    let row_values: std::collections::HashSet<u8> =
+        (900..1100).map(|x| flat.get_pixel(x, 900).0[0]).collect();
+    assert!(
+        row_values.len() >= 2,
+        "expected dithered variation, got {row_values:?}"
+    );
+    let min = *row_values.iter().min().unwrap();
+    let max = *row_values.iter().max().unwrap();
+    assert!(max - min <= 2, "dither spread too wide: {row_values:?}");
+
+    // Stored PNG uploads round-trip at maximum JPEG quality (4:4:4, quality 100).
+    let fixture = Fixture::new();
+    let mut png_bytes = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(1920, 1080, image::Rgb([150, 200, 230]))
+        .write_to(&mut png_bytes, image::ImageFormat::Png)
+        .unwrap();
+    let item = store(&fixture.wallpapers(), png_bytes.get_ref(), || true).unwrap();
+    let original = image::open(item.unshaded_image()).unwrap().to_rgb8();
+    let p = original.get_pixel(960, 540).0;
+    assert!((p[0] as i16 - 150).abs() <= 1, "got {p:?}");
+    assert!((p[1] as i16 - 200).abs() <= 1, "got {p:?}");
+    assert!((p[2] as i16 - 230).abs() <= 1, "got {p:?}");
+}
+
+#[test]
 fn uploads_get_a_subtle_variant_and_older_ones_are_prepared_on_request() {
     let fixture = Fixture::new();
     let item = store(&fixture.wallpapers(), &image(1920, 1080), || true).unwrap();
