@@ -29,6 +29,8 @@ pub const SETTINGS_LIST_BOTTOM_PADDING: f32 = 48.;
 pub const TV_INPUT_ROW: usize = 18;
 /// App drawer row: the grid turns opaque before the motion ends (smooth_drawer_fade).
 pub const SMOOTH_DRAWER_FADE_SETTING: usize = 19;
+/// App drawer row: hide the Home favorites dock and app drawer completely (hide_apps).
+pub const HIDE_APPS_SETTING: usize = 20;
 pub const APPS_COLUMNS: usize = 6;
 pub const DRAWER_PADDING: f32 = 24.;
 pub const DRAWER_NAME_TOP: f32 = 12.;
@@ -625,7 +627,7 @@ impl State {
     pub fn open(&mut self, index: usize) {
         self.weather.cancel_search();
         self.page = match index {
-            1 => Page::Apps,
+            1 if !self.preferences.hide_apps => Page::Apps,
             2 => Page::Settings,
             _ => Page::Home,
         };
@@ -691,6 +693,9 @@ impl State {
     }
 
     pub fn drawer_apps(&self) -> Vec<&App> {
+        if self.preferences.hide_apps {
+            return vec![];
+        }
         self.app_list(true)
     }
 
@@ -745,6 +750,9 @@ impl State {
 
     /// Backfill the six visible dock slots without changing saved favorites.
     pub fn dock_apps(&self) -> Vec<&App> {
+        if self.preferences.hide_apps {
+            return vec![];
+        }
         let mut apps = self.favorite_apps();
         if apps.len() < HOME_DOCK_SLOTS {
             let mut remaining: Vec<_> = self
@@ -1068,6 +1076,7 @@ impl State {
 
     pub fn first_content(&self) -> Target {
         match self.page {
+            Page::Home if self.preferences.hide_apps => self.first_input_target(),
             Page::Home => self
                 .apps()
                 .get(((self.home_scroll - 0.01).max(0.) / HOME_TILE_PITCH).ceil() as usize)
@@ -1670,6 +1679,13 @@ impl State {
                         targets[(index + 1).min(targets.len() - 1)].clone(),
                         controls,
                     ),
+                    Direction::Down if self.page == Page::Home && self.preferences.hide_apps => {
+                        if self.preferences.weather_visible()
+                            && self.preferences.weather_location.is_none()
+                        {
+                            self.focus(Target::WeatherConfigure, controls);
+                        }
+                    }
                     Direction::Down if self.page == Page::Home && self.dock_apps().is_empty() => {
                         self.open(1);
                         self.focus = self.first_content();
@@ -1713,6 +1729,7 @@ impl State {
             }
             if self.page == Page::Home && self.focus == Target::WeatherConfigure {
                 match direction {
+                    Direction::Down if self.preferences.hide_apps => {}
                     Direction::Down
                         if self.focus == Target::WeatherConfigure
                             && !self.dock_apps().is_empty() =>
@@ -3166,6 +3183,13 @@ impl State {
                     SMOOTH_DRAWER_FADE_SETTING => {
                         self.preferences.smooth_drawer_fade = !self.preferences.smooth_drawer_fade
                     }
+                    HIDE_APPS_SETTING => {
+                        self.preferences.hide_apps = !self.preferences.hide_apps;
+                        if self.preferences.hide_apps {
+                            self.drawer_visibility = 0.;
+                            self.moving = None;
+                        }
+                    }
                     13 => {
                         self.subpage = Some(Subpage::AppDrawer);
                         self.focus = Target::Setting(15);
@@ -3441,6 +3465,7 @@ impl State {
             Target::MoveApp => {
                 if let Some(Overlay::Options { id, .. }) = &self.overlay
                     && self.managing_apps()
+                    && !self.preferences.hide_apps
                     && self.favorite_apps().iter().any(|app| &app.id == id)
                 {
                     let id = id.clone();

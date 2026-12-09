@@ -151,6 +151,25 @@
     "hu": "Simább animáció",
     "bg": "По-плавна анимация"
   },
+  "hideApps": {
+    "en": "Hide apps",
+    "de": "Apps ausblenden",
+    "es": "Ocultar apps",
+    "zh": "隐藏应用",
+    "zh-tw": "隱藏應用程式",
+    "pt": "Ocultar apps",
+    "it": "Nascondi app",
+    "ru": "Скрыть приложения",
+    "pl": "Ukryj aplikacje",
+    "fr": "Masquer les apps",
+    "vi": "Ẩn ứng dụng",
+    "nl": "Apps verbergen",
+    "sv": "Dölj appar",
+    "cs": "Skrýt aplikace",
+    "ca": "Amaga les apps",
+    "hu": "Alkalmazások elrejtése",
+    "bg": "Скриване на приложенията"
+  },
   "marketRefreshHelp": {
     "en": "Updates every 5 minutes on Home. Quotes may be delayed.",
     "de": "Aktualisierung alle 5 Minuten auf Home. Kurse können verzögert sein.",

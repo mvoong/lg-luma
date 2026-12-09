@@ -455,7 +455,13 @@ fn app_drawer_picker_saves_only_on_selection_and_restores_its_parent() {
                     _ => None,
                 })
                 .collect::<Vec<_>>(),
-            [15, 10, 14, crate::state::SMOOTH_DRAWER_FADE_SETTING]
+            [
+                15,
+                10,
+                14,
+                crate::state::SMOOTH_DRAWER_FADE_SETTING,
+                crate::state::HIDE_APPS_SETTING,
+            ]
         );
         assert!(state.activate().is_empty());
         assert_eq!(state.subpage, Some(Subpage::AppDrawerStyle));
@@ -679,4 +685,74 @@ fn smooth_drawer_fade_toggles_from_the_app_drawer_settings_and_persists() {
     // Older preference files without the field get the smooth fade.
     let legacy: crate::model::Preferences = serde_json::from_str("{}").unwrap();
     assert!(legacy.smooth_drawer_fade);
+}
+
+#[test]
+fn hide_apps_toggles_from_app_drawer_settings_and_persists() {
+    let mut state = ready();
+    assert!(!state.preferences.hide_apps);
+    state.open(2);
+    state.subpage = Some(Subpage::AppDrawer);
+    state.focus = Target::Setting(crate::state::HIDE_APPS_SETTING);
+    assert!(
+        controls(&state)
+            .iter()
+            .any(|control| control.target == state.focus)
+    );
+    let effects = state.activate();
+    assert!(state.preferences.hide_apps);
+    assert!(effects.iter().any(|effect| matches!(effect, Effect::Save)));
+    let saved = serde_json::to_string(&state.preferences).unwrap();
+    let loaded: crate::model::Preferences = serde_json::from_str(&saved).unwrap();
+    assert!(loaded.hide_apps);
+    let legacy: crate::model::Preferences = serde_json::from_str("{}").unwrap();
+    assert!(!legacy.hide_apps);
+}
+
+#[test]
+fn hide_apps_removes_dock_and_drawer_while_preserving_inputs_and_app_management() {
+    let mut state = ready();
+    state.preferences.hide_apps = true;
+    state.open(0);
+
+    // Dock and drawer are empty on Home, and Home renders no app controls or empty state.
+    assert!(state.dock_apps().is_empty());
+    assert!(state.drawer_apps().is_empty());
+    assert!(state.apps().is_empty());
+    let home = scene(&state);
+    assert!(
+        !home
+            .controls
+            .iter()
+            .any(|control| matches!(control.target, Target::App(_) | Target::DockApp(_)))
+    );
+    assert!(
+        !home
+            .draw
+            .iter()
+            .any(|draw| matches!(draw, Draw::Text(text, ..) if text == "Room for new apps"))
+    );
+
+    // Focus lands on the first visible input (or SettingsMenu if no inputs) and Down cannot open the drawer.
+    assert_eq!(state.focus, state.first_input_target());
+    state.direction(Direction::Down, &home.controls);
+    assert_eq!(state.page, Page::Home);
+
+    // Trying to open Page::Apps directly stays on Home.
+    state.open(1);
+    assert_eq!(state.page, Page::Home);
+
+    // Settings → Apps still lists apps for management, without the dock Move action.
+    state.open(2);
+    state.section = crate::state::APPS_SECTION;
+    state.subpage = None;
+    assert!(!state.apps().is_empty());
+    let first_favorite = state.favorite_apps()[0].id.clone();
+    state.focus = Target::App(first_favorite.clone());
+    state.activate();
+    assert!(
+        !controls(&state)
+            .iter()
+            .any(|control| control.target == Target::MoveApp)
+    );
 }

@@ -1315,18 +1315,20 @@ fn brand_mark(out: &mut Scene, assets: &Assets, app: &App, rect: Rect, language:
 
 fn home(out: &mut Scene, state: &State, assets: &Assets, now: OffsetDateTime) {
     home_widgets(out, state, assets, now);
-    let peek = state.preferences.app_drawer_style == crate::model::AppDrawerStyle::Tvos;
-    if peek || state.drawer_visibility > 0. {
-        let controls = out.controls.len();
-        let start = out.draw.len();
-        library_grid(out, state, assets);
-        if !peek {
-            out.fade(start, state.drawer_content_alpha(), 1.);
+    if !state.preferences.hide_apps {
+        let peek = state.preferences.app_drawer_style == crate::model::AppDrawerStyle::Tvos;
+        if peek || state.drawer_visibility > 0. {
+            let controls = out.controls.len();
+            let start = out.draw.len();
+            library_grid(out, state, assets);
+            if !peek {
+                out.fade(start, state.drawer_content_alpha(), 1.);
+            }
+            // The Home peek is decorative, including while the drawer settles closed.
+            out.controls.truncate(controls);
         }
-        // The Home peek is decorative, including while the drawer settles closed.
-        out.controls.truncate(controls);
+        favorites_dock(out, state, assets);
     }
-    favorites_dock(out, state, assets);
 }
 
 fn home_grid_cell_rect(position: WidgetPosition) -> Rect {
@@ -3128,6 +3130,17 @@ fn settings_content(out: &mut Scene, state: &State, assets: &Assets) {
                             }),
                             false,
                         ),
+                        (
+                            crate::state::HIDE_APPS_SETTING,
+                            "hideApps",
+                            "eye-off",
+                            language.t(if state.preferences.hide_apps {
+                                "stateOn"
+                            } else {
+                                "stateOff"
+                            }),
+                            false,
+                        ),
                     ]
                     .into_iter()
                     .enumerate()
@@ -4653,6 +4666,7 @@ fn options(out: &mut Scene, state: &State, assets: &Assets, id: &str, anchor: Op
     let movable = !shortcut
         && !background
         && state.managing_apps()
+        && !state.preferences.hide_apps
         && favorite
         && !state.preferences.hidden.iter().any(|item| item == id);
     let height = if shortcut {

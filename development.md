@@ -134,6 +134,11 @@ in both styles, with wider row spacing and scroll padding for the name. Long nam
 to the card width. Favorites, Home previews and app-management cards stay unlabeled; labels do not
 change card sizes or hit regions. The preference is stored as `show_drawer_app_names`.
 
+General → App drawer → Hide apps is off by default (`hide_apps`). When enabled, the Home
+favorites dock, tvOS row peek and app drawer are hidden and cannot be opened; Home focuses the
+first visible input (or the clock/settings menu when none are visible) while keeping widgets and
+Settings → Apps intact (without the dock Move action).
+
 ### Market price widgets
 
 `crypto` and `stocks` preferences hold `enabled`, `symbol`, `currency`, and `position`.
